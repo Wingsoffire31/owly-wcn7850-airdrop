@@ -1,0 +1,207 @@
+diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=*.cmd' '--exclude=Module.symvers' '--exclude=modules.order' '--exclude=.*' ath12k-src-tree/drivers/net/wireless/ath/ath12k/dp.h ath12k-build/dp.h
+--- ath12k-src-tree/drivers/net/wireless/ath/ath12k/dp.h	2026-12-15 12:13:58.602994184 +0100
++++ ath12k-build/dp.h	2026-12-15 16:32:53.745006912 +0100
+@@ -492,6 +492,14 @@
+ 	struct dp_rxdma_mon_ring rxdma_mon_buf_ring;
+ 	struct dp_rxdma_mon_ring tx_mon_buf_ring;
+ 	struct dp_rxdma_mon_ring rx_mon_status_refill_ring[MAX_RXDMA_PER_PDEV];
++	bool rx_buf_offsets_valid;
++	u16 rx_buf_packet_offset;
++	u16 rx_buf_header_offset;
++	u16 rx_buf_mpdu_start_offset;
++	u16 rx_buf_mpdu_end_offset;
++	u16 rx_buf_msdu_start_offset;
++	u16 rx_buf_msdu_end_offset;
++	u16 rx_buf_attn_offset;
+ 	struct ath12k_reo_q_addr_lut reoq_lut;
+ 	struct ath12k_reo_q_addr_lut ml_reoq_lut;
+ 	const struct ath12k_hw_params *hw_params;
+diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=*.cmd' '--exclude=Module.symvers' '--exclude=modules.order' '--exclude=.*' ath12k-src-tree/drivers/net/wireless/ath/ath12k/dp_htt.c ath12k-build/dp_htt.c
+--- ath12k-src-tree/drivers/net/wireless/ath/ath12k/dp_htt.c	2026-12-15 12:13:58.602994184 +0100
++++ ath12k-build/dp_htt.c	2026-12-15 16:32:53.748006867 +0100
+@@ -1068,6 +1068,17 @@
+ 				 HTT_RX_RING_SELECTION_CFG_CMD_INFO3_PKT_TLV_OFFSET);
+ 
+ 	if (tlv_filter->offset_valid) {
++		if (ring_type == HAL_RXDMA_BUF) {
++			dp->rx_buf_offsets_valid = true;
++			dp->rx_buf_packet_offset = tlv_filter->rx_packet_offset;
++			dp->rx_buf_header_offset = tlv_filter->rx_header_offset;
++			dp->rx_buf_mpdu_start_offset = tlv_filter->rx_mpdu_start_offset;
++			dp->rx_buf_mpdu_end_offset = tlv_filter->rx_mpdu_end_offset;
++			dp->rx_buf_msdu_start_offset = tlv_filter->rx_msdu_start_offset;
++			dp->rx_buf_msdu_end_offset = tlv_filter->rx_msdu_end_offset;
++			dp->rx_buf_attn_offset = tlv_filter->rx_attn_offset;
++		}
++
+ 		cmd->rx_packet_offset =
+ 			le32_encode_bits(tlv_filter->rx_packet_offset,
+ 					 HTT_RX_RING_SELECTION_CFG_RX_PACKET_OFFSET);
+@@ -1255,13 +1266,41 @@
+ 	}
+ 
+ 	if (!reset) {
++		struct htt_rx_ring_tlv_filter buf_filter = {};
++
++		/* Keep normal STA RXDMA descriptor offsets and filters intact
++		 * when co-located monitor is enabled on single-rxdma chips
++		 * like WCN7850.
++		 */
++		buf_filter.rx_filter = HTT_RX_MON_FILTER_TLV_FLAGS_MON_DEST_RING |
++				       HTT_RX_TLV_FLAGS_RXDMA_RING;
++		buf_filter.pkt_filter_flags0 = tlv_filter.pkt_filter_flags0;
++		buf_filter.pkt_filter_flags1 = tlv_filter.pkt_filter_flags1;
++		buf_filter.pkt_filter_flags2 = tlv_filter.pkt_filter_flags2 |
++					       HTT_RX_FP_CTRL_PKT_FILTER_TLV_FLAGS2_BAR;
++		buf_filter.pkt_filter_flags3 = tlv_filter.pkt_filter_flags3 |
++					       HTT_RX_FP_DATA_PKT_FILTER_TLV_FLASG3_MCAST |
++					       HTT_RX_FP_DATA_PKT_FILTER_TLV_FLASG3_UCAST |
++					       HTT_RX_FP_DATA_PKT_FILTER_TLV_FLASG3_NULL_DATA;
++
++		if (dp->rx_buf_offsets_valid) {
++			buf_filter.offset_valid = true;
++			buf_filter.rx_packet_offset = dp->rx_buf_packet_offset;
++			buf_filter.rx_header_offset = dp->rx_buf_header_offset;
++			buf_filter.rx_mpdu_start_offset = dp->rx_buf_mpdu_start_offset;
++			buf_filter.rx_mpdu_end_offset = dp->rx_buf_mpdu_end_offset;
++			buf_filter.rx_msdu_start_offset = dp->rx_buf_msdu_start_offset;
++			buf_filter.rx_msdu_end_offset = dp->rx_buf_msdu_end_offset;
++			buf_filter.rx_attn_offset = dp->rx_buf_attn_offset;
++		}
++
+ 		for (i = 0; i < ab->hw_params->num_rxdma_per_pdev; i++) {
+ 			ring_id = dp->rx_mac_buf_ring[i].ring_id;
+ 			ret = ath12k_dp_tx_htt_rx_filter_setup(ar->ab, ring_id,
+ 							       i,
+ 							       HAL_RXDMA_BUF,
+ 							       DP_RXDMA_REFILL_RING_SIZE,
+-							       &tlv_filter);
++							       &buf_filter);
+ 			if (ret) {
+ 				ath12k_err(ab,
+ 					   "failed to setup filter for mon rx buf %d\n",
+@@ -1269,6 +1308,14 @@
+ 				return ret;
+ 			}
+ 		}
++	} else if (ab->hw_params->hw_ops->rxdma_ring_sel_config) {
++		ret = ab->hw_params->hw_ops->rxdma_ring_sel_config(ab);
++		if (ret) {
++			ath12k_err(ab,
++				   "failed to restore rxdma ring sel config %d\n",
++				   ret);
++			return ret;
++		}
+ 	}
+ 
+ 	for (i = 0; i < ab->hw_params->num_rxdma_per_pdev; i++) {
+@@ -1276,6 +1323,9 @@
+ 		if (!reset) {
+ 			tlv_filter.rx_filter =
+ 				HTT_RX_MON_FILTER_TLV_FLAGS_MON_STATUS_RING;
++		} else {
++			memset(&tlv_filter, 0, sizeof(tlv_filter));
++			tlv_filter.rxmon_disable = true;
+ 		}
+ 
+ 		ret = ath12k_dp_tx_htt_rx_filter_setup(ab, ring_id,
+diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=*.cmd' '--exclude=Module.symvers' '--exclude=modules.order' '--exclude=.*' ath12k-src-tree/drivers/net/wireless/ath/ath12k/mac.c ath12k-build/mac.c
+--- ath12k-src-tree/drivers/net/wireless/ath/ath12k/mac.c	2026-12-15 12:13:58.603994169 +0100
++++ ath12k-build/mac.c	2026-12-15 12:58:49.348749300 +0100
+@@ -945,8 +945,13 @@
+ 	struct ath12k_mac_get_any_chanctx_conf_arg *arg = data;
+ 	struct ath12k *ctx_ar = ath12k_get_ar_by_ctx(hw, conf);
+ 
+-	if (ctx_ar == arg->ar)
+-		arg->chanctx_conf = conf;
++	if (ctx_ar == arg->ar) {
++		u16 freq = conf->def.chan ? conf->def.chan->center_freq : 0;
++
++		if (!arg->chanctx_conf ||
++		    freq == 2437 || freq == 5220 || freq == 5745)
++			arg->chanctx_conf = conf;
++	}
+ }
+ 
+ static struct ath12k_link_vif *ath12k_mac_get_vif_up(struct ath12k *ar)
+@@ -10916,6 +10921,43 @@
+ 	/* Defer vdev creation until assign_chanctx or hw_scan is initiated as driver
+ 	 * will not know if this interface is an ML vif at this point.
+ 	 */
++	if (vif->type == NL80211_IFTYPE_MONITOR && ah->num_radio == 1) {
++		struct ath12k_mac_get_any_chanctx_conf_arg arg = {
++			.ar = ah->radio,
++			.chanctx_conf = NULL,
++		};
++
++		ieee80211_iter_chan_contexts_atomic(hw,
++						    ath12k_mac_get_any_chanctx_conf_iter,
++						    &arg);
++		if (arg.chanctx_conf) {
++			int mon_ret;
++
++			arvif = ath12k_mac_assign_link_vif(ah, vif, 0);
++			if (arvif) {
++				ar = ath12k_mac_assign_vif_to_vdev(hw, arvif, NULL);
++				if (ar) {
++					mon_ret = ath12k_mac_monitor_start(ar);
++					if (mon_ret) {
++						ath12k_warn(ar->ab,
++							    "failed to start co-located monitor vdev %d: %d\n",
++							    arvif->vdev_id, mon_ret);
++						ath12k_mac_remove_link_interface(hw, arvif);
++						ath12k_mac_unassign_link_vif(arvif);
++					} else {
++						arvif->is_started = true;
++						ath12k_info(ar->ab,
++							    "co-located monitor vdev %d started on %u MHz\n",
++							    arvif->vdev_id,
++							    arg.chanctx_conf->def.chan->center_freq);
++					}
++				} else {
++					ath12k_mac_unassign_link_vif(arvif);
++				}
++			}
++		}
++	}
++
+ 	return 0;
+ }
+ EXPORT_SYMBOL(ath12k_mac_op_add_interface);
+@@ -11053,6 +11095,11 @@
+ 			spin_unlock_bh(&ar->data_lock);
+ 		}
+ 
++		if (ahvif->vdev_type == WMI_VDEV_TYPE_MONITOR && arvif->is_started) {
++			ath12k_mac_monitor_stop(ar);
++			arvif->is_started = false;
++		}
++
+ 		ath12k_mac_remove_link_interface(hw, arvif);
+ 		ath12k_mac_unassign_link_vif(arvif);
+ 	}
+@@ -12380,6 +12427,11 @@
+ 		goto out;
+ 	}
+ 
++	if (ahvif->vdev_type == WMI_VDEV_TYPE_MONITOR && arvif->is_started) {
++		ath12k_mac_monitor_stop(ar);
++		arvif->is_started = false;
++	}
++
+ 	if (WARN_ON(arvif->is_started)) {
+ 		ret = -EBUSY;
+ 		goto out;
+diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=*.cmd' '--exclude=Module.symvers' '--exclude=modules.order' '--exclude=.*' ath12k-src-tree/drivers/net/wireless/ath/ath12k/wifi7/hw.c ath12k-build/wifi7/hw.c
+--- ath12k-src-tree/drivers/net/wireless/ath/ath12k/wifi7/hw.c	2026-12-15 12:13:58.604994153 +0100
++++ ath12k-build/wifi7/hw.c	2026-12-15 16:02:18.785261513 +0100
+@@ -979,7 +979,8 @@
+ 		is_mcast = is_multicast_ether_addr(eth->h_dest);
+ 
+ 		skb_cb->flags |= ATH12K_SKB_HW_80211_ENCAP;
+-	} else if (ieee80211_is_mgmt(hdr->frame_control)) {
++	} else if (ieee80211_is_mgmt(hdr->frame_control) ||
++		   (info_flags & IEEE80211_TX_CTL_INJECTED)) {
+ 		if (sta && sta->mlo)
+ 			skb_cb->flags |= ATH12K_SKB_MLO_STA;
+ 

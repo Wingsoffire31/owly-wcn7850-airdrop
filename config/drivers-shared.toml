@@ -1,0 +1,7 @@
+# /etc/owly/drivers.toml - Shared Mode für Qualcomm WCN7850 (ath12k_wifi7_pci)
+# Benötigt einen WLAN-Router auf Kanal 6, 44 oder 149.
+
+[drivers.ath12k_wifi7_pci]
+status = "untested"
+mode = "shared"
+notes = "Qualcomm WCN7850 (17cb:1107, kernel 7.3.8 patched) - shared mode test."

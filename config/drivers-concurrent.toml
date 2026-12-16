@@ -1,0 +1,9 @@
+# /etc/owly/drivers.toml - Concurrent Mode für Qualcomm WCN7850 (ath12k_wifi7_pci)
+# WLAN bleibt verbunden (z. B. Kanal 100), während ein P2P-GO (owlygo0) parallel
+# auf einem AirDrop-Kanal (6, 44 oder 149) läuft.
+
+[drivers.ath12k_wifi7_pci]
+status = "untested"
+mode = "concurrent"
+channels = [6, 44, 149]
+notes = "Qualcomm WCN7850 (17cb:1107, kernel 7.3.8 patched) - concurrent mode test."

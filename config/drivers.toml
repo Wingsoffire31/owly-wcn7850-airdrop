@@ -1,0 +1,9 @@
+# /etc/owly/drivers.toml - Override für Qualcomm WCN7850 (ath12k_wifi7_pci)
+# Standardmäßig markiert owly den Treiber als "broken" in "shared".
+# Hier schalten wir ihn für Tests auf "exclusive" (Hidden AP über hostapd + Monitor).
+
+[drivers.ath12k_wifi7_pci]
+status = "untested"
+mode = "exclusive"
+channels = [44, 6, 149]
+notes = "Qualcomm WCN7850 (FastConnect 7800, 17cb:1107, Fedora 45, kernel 7.3.8) - exclusive mode test."

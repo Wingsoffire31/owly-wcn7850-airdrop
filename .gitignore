@@ -1,0 +1,7 @@
+ath12k-src-tree/
+ath12k-build/
+owly/
+*.rpm
+owly-gui.log
+__pycache__/
+*.py[cod]

@@ -1,0 +1,5 @@
+# /etc/owly/radio.toml - Konfiguration für Qualcomm WCN7850 (ath12k_wifi7_pci)
+allow_untested = true
+country = "DE"
+channels = [44, 6, 149]
+tx_amsdu = true
